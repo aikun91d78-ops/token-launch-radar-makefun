@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SIGNAL // Token Launch Radar</title>
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 36 36" width="30" height="30" fill="none">
+            <circle cx="18" cy="18" r="15" stroke="#f59e0b" stroke-opacity=".35" stroke-width="1.2"/>
+            <circle cx="18" cy="18" r="9" stroke="#f59e0b" stroke-opacity=".55" stroke-width="1.2"/>
+            <circle cx="18" cy="18" r="3" fill="#f59e0b"/>
+            <path d="M18 18L29 9.5" stroke="#fbbf24" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="26.5" cy="12" r="2.2" fill="#38bdf8"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title-row">
+            <h1>SIGNAL <span class="brand-slash">//</span> Token Launch Radar</h1>
+            <span class="pill pill-amber" id="snapshotStamp">Snapshot</span>
+            <span class="pill pill-emerald" id="parityBadge">Verifying…</span>
+          </div>
+          <p class="disclaimer">Implied values are peer-calibrated model estimates from snapshot figures, not token prices or launch predictions. "Records no token" reflects DefiLlama data, not proof.</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <div class="tab-bar" role="tablist">
+          <button class="tab-btn active" id="tabPreToken" role="tab" aria-selected="true">Pre-Token Radar</button>
+          <button class="tab-btn" id="tabLiveComps" role="tab" aria-selected="false">Live-Token Comps</button>
+        </div>
+        <button class="btn-ghost" id="toggleSandboxBtn" type="button">Model Sandbox</button>
+      </div>
+    </header>
+
+    <section class="kpi-grid" id="kpiGrid" aria-label="Summary metrics"></section>
+
+    <section class="sandbox-panel hidden" id="sandboxPanel" aria-label="Model parameter sandbox">
+      <div class="sandbox-head">
+        <div>
+          <h2>Peer-Calibrated Valuation Sandbox</h2>
+          <p class="sandbox-formula"><code>Implied = TVL × PeerBase(k) × Scale(TVL^-0.06) × Growth(tanh 7d) × Tenure(months) × Chains × Cohort</code></p>
+        </div>
+        <div class="sandbox-head-right">
+          <span class="pill pill-muted" id="sandboxStatePill">Canonical Model</span>
+          <button class="btn-small" id="resetSandboxBtn" type="button">Reset Canonical</button>
+        </div>
+      </div>
+      <div class="slider-grid">
+        <label class="slider-card"><span class="slider-top"><span>Peer Shrinkage Prior (k)</span><strong id="valPriorK">6</strong></span><input type="range" id="slPriorK" min="1" max="15" step="1" value="6"><small>Higher k pulls sparse categories toward snapshot median</small></label>
+        <label class="slider-card"><span class="slider-top"><span>7d Momentum Weight</span><strong id="valGrowthW">0.30</strong></span><input type="range" id="slGrowthW" min="0" max="0.60" step="0.05" value="0.30"><small>Bounded tanh response to 7d TVL change (-60%..+150%)</small></label>
+        <label class="slider-card"><span class="slider-top"><span>Pre-Token Tenure Boost</span><strong id="valTenureB">0.40</strong></span><input type="range" id="slTenureB" min="0" max="0.70" step="0.05" value="0.40"><small>Rewards operating runway without a recorded token</small></label>
+        <label class="slider-card"><span class="slider-top"><span>Linked Cohort Factor</span><strong id="valLinkedD">0.70x</strong></span><input type="range" id="slLinkedD" min="0.40" max="1.00" step="0.05" value="0.70"><small>Discount for non-watchlist parent-linked protocols</small></label>
+      </div>
+    </section>
+
+    <main id="viewPreToken">
+      <section class="controls-bar" aria-label="Filters and sorting">
+        <div class="controls-top">
+          <div class="search-wrap"><input type="search" id="searchInput" placeholder="Search protocol, slug, category, chain…" autocomplete="off"></div>
+          <div class="cohort-pills" id="cohortPills" role="group"></div>
+          <select id="catSelect" class="ctrl-sel" aria-label="Category"></select>
+          <select id="chainSelect" class="ctrl-sel" aria-label="Chain"></select>
+          <select id="sortSelect" class="ctrl-sel" aria-label="Sort">
+            <option value="rank:asc">Sort: Rank</option>
+            <option value="implied_value_usd:desc">Implied ↓</option>
+            <option value="tvl_usd:desc">TVL ↓</option>
+            <option value="change_7d:desc">7d Growth ↓</option>
+            <option value="tenure:desc">Tenure ↓</option>
+            <option value="effective_multiple:desc">Multiple ↓</option>
+            <option value="priority_score:desc">Farm Score ↓</option>
+          </select>
+          <button class="chip-toggle" id="btnPos7d" type="button">7d &gt; 0%</button>
+          <button class="chip-toggle" id="btnLowFee" type="button">Low-Fee</button>
+          <button class="btn-small hidden" id="btnClearFilters" type="button">Reset</button>
+        </div>
+        <div class="filter-summary" id="filterSummary"></div>
+      </section>
+
+      <section class="table-card">
+        <div class="table-scroll">
+          <table class="radar-table" id="radarTable">
+            <thead>
+              <tr>
+                <th data-sort="rank" class="num sortable">#</th>
+                <th data-sort="name" class="sortable">Protocol &amp; Cohort</th>
+                <th>Chains</th>
+                <th data-sort="tvl_usd" class="num sortable">TVL</th>
+                <th data-sort="change_7d" class="num sortable">7d Δ</th>
+                <th data-sort="tenure" class="num sortable">Tenure</th>
+                <th data-sort="effective_multiple" class="num sortable">Multiple</th>
+                <th data-sort="implied_value_usd" class="num sortable">Implied Launch Value</th>
+                <th>Farm Playbook</th>
+              </tr>
+            </thead>
+            <tbody id="boardTbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <main id="viewLiveComps" class="hidden">
+      <section class="comps-layout">
+        <div class="panel-card">
+          <div class="panel-head">
+            <div><h2>Category Peer Multiples (Live-Token Calibration)</h2><p class="panel-sub">Empirical median Mcap/TVL across live-token protocols in snapshot.json (winsorized 0.04x–0.85x; categories with ≥3 comps feed shrinkage).</p></div>
+            <span class="pill pill-cyan" id="compsMetaBadge"></span>
+          </div>
+          <div id="peerChartWrap" class="peer-chart"></div>
+        </div>
+        <div class="panel-card">
+          <div class="panel-head">
+            <div><h2>Live-Token Benchmark Protocols (Excluded from Pre-Token Board)</h2><p class="panel-sub">Live-token protocols are separated here so pre-token launch rankings never mix in already-trading tokens.</p></div>
+            <span class="pill pill-muted" id="cohortAuditBadge"></span>
+          </div>
+          <div class="table-scroll">
+            <table class="radar-table">
+              <thead><tr><th>Protocol</th><th>Ticker</th><th>Category</th><th class="num">TVL</th><th class="num">Market Cap</th><th class="num">Mcap/TVL</th><th class="num">7d Δ</th></tr></thead>
+              <tbody id="liveCompsTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot"><span id="footerSource"></span><span>Offline deterministic dashboard · Zero external requests · Click any row for valuation waterfall &amp; farm plan</span></footer>
+  </div>
+
+  <div class="modal-backdrop hidden" id="detailModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div class="modal-title-wrap">
+          <div class="modal-rank-badge" id="modalRank">#1</div>
+          <div>
+            <div class="modal-name-row"><h2 id="modalTitle"></h2><span class="pill" id="modalCohortPill"></span><span class="pill pill-muted">Records no token</span></div>
+            <div class="modal-sub" id="modalSub"></div>
+          </div>
+        </div>
+        <div class="modal-nav">
+          <button class="btn-small" id="btnPrevProto" type="button">← Prev</button>
+          <button class="btn-small" id="btnNextProto" type="button">Next →</button>
+          <button class="btn-close" id="btnCloseModal" type="button" aria-label="Close">×</button>
+        </div>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <script src="./z-data.js"></script>
+  <script src="./engine.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
