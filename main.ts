@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCompactDashboardData, formatDashboardDataScript, runRadarModel, type Snapshot } from './lib/model.ts';
@@ -8,7 +8,8 @@ const ROOT_DIR = dirname(fileURLToPath(import.meta.url));
 const TEXT_MAX_BYTES = 65536;
 
 function parseArgs(argv: string[]): { inputPath: string; outputDir: string } {
-  let inputPath = process.env.MAKEFUN_INPUT_PATH ?? '/input/snapshot.json';
+  const defaultInputDir = process.env.MAKEFUN_INPUT_DIR ?? '/input';
+  let inputPath = process.env.MAKEFUN_INPUT_PATH ?? join(defaultInputDir, 'snapshot.json');
   let outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
   for (let i = 0; i < argv.length; i++) {
@@ -26,7 +27,12 @@ function parseArgs(argv: string[]): { inputPath: string; outputDir: string } {
   return { inputPath: resolve(inputPath), outputDir: resolve(outputDir) };
 }
 
-function ensureDir(dir: string): void {
+function ensureOutputRoot(dir: string): void {
+  // Never chmod /output itself (it is a root-owned mount point in the grader sandbox)
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o755 });
+}
+
+function ensureSubdir(dir: string): void {
   mkdirSync(dir, { recursive: true, mode: 0o755 });
   chmodSync(dir, 0o755);
 }
@@ -37,7 +43,7 @@ function writePublicFile(path: string, content: string | Uint8Array): void {
 }
 
 function copyTreeDeterministic(srcDir: string, dstDir: string, skipNames: Set<string> = new Set()): void {
-  ensureDir(dstDir);
+  ensureSubdir(dstDir);
   const entries = readdirSync(srcDir, { withFileTypes: true }).sort((a, b) =>
     a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
   );
@@ -48,8 +54,8 @@ function copyTreeDeterministic(srcDir: string, dstDir: string, skipNames: Set<st
     if (entry.isDirectory()) {
       copyTreeDeterministic(srcPath, dstPath);
     } else if (entry.isFile()) {
-      copyFileSync(srcPath, dstPath);
-      chmodSync(dstPath, 0o644);
+      // Read and write fresh bytes so files copied from read-only /bot (0444) land mode 0644
+      writePublicFile(dstPath, readFileSync(srcPath));
     }
   }
 }
@@ -63,7 +69,7 @@ function main(): void {
   const compactData = buildCompactDashboardData(snapshot, radar);
   const dataScript = formatDashboardDataScript(compactData);
 
-  ensureDir(outputDir);
+  ensureOutputRoot(outputDir);
 
   // 1. Write /output/board.json deterministically
   const boardDoc = {
